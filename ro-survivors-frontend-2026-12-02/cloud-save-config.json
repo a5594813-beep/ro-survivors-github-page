@@ -1,23 +1,17 @@
 {
-  "supabaseUrl": "https://supabase.xaidating.com",
-  "publishableKey": "sb_publishable_GipzhP-6N6as-mxHtWwe29_kuYPg_rf",
-  "emailSender": "RO Survivors",
+  "supabaseUrl": "https://iasodifwdeqtxowimzew.supabase.co",
+  "publishableKey": "sb_publishable_YwUy3X-CsBjDZKCV3mSf2g_a06dzqu2",
   "allowedOrigins": [
-    "https://ro.philforge.com",
-    "https://unknown-ai-game.github.io",
-    "https://irons163.github.io"
+    "https://a5594813-beep.github.io"
   ],
   "sharedPassword": false,
-  "emailRedirectTo": "https://xaidating.com/auth/callback?client=ro-survivors",
-  "emailSubject": "RO Survivors 登入驗證碼",
-  "signupEmailSubject": "RO Survivors 註冊驗證碼",
-  "resetEmailRedirectTo": "https://xaidating.com/auth/callback?client=ro-survivors-reset-password",
-  "resetEmailSubject": "RO Survivors 重設密碼驗證碼",
-  "turnstileSiteKey": "0x4AAAAAAGyf6_GvdrO9XvE1",
-  "friendsEnabled": true,
-  "townFriendsEnabled": true,
-  "guildsEnabled": true,
+  "emailRedirectTo": "https://a5594813-beep.github.io/ro-survivors-github-page/",
+  "resetEmailRedirectTo": "https://a5594813-beep.github.io/ro-survivors-github-page/",
+  "friendsEnabled": false,
+  "townFriendsEnabled": false,
+  "guildsEnabled": false,
   "saveProtection": true,
   "confirmedImports": true,
-  "liveHandoff": true
+  "liveHandoff": false,
+  "privatePreview": true
 }

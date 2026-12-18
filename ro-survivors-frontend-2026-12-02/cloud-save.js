@@ -5,6 +5,7 @@ import {createCloudPlay} from "./cloud-play.js";
 
 const minPasswordLength = 8;
 const copy = {
+  privatePreview: ["Prueba privada: inicia sesión con tu cuenta de prueba; el registro y la recuperación por correo aún no están disponibles.", "Private preview: sign in with your test account. Registration and email recovery are not yet available.", "私人測試：請使用已建立的測試帳號登入。自助註冊與郵件重設密碼暫未開放。", "Teste privado: entre com sua conta de teste. Registro e recuperação por e-mail ainda não estão disponíveis.", "プライベートテスト：テストアカウントでログインしてください。登録とメール復旧はまだ利用できません。"],
   handoffOffer: ["Otra sesión está activa. Al continuar aquí, se pausará el otro dispositivo para guardar el progreso.", "Another device is playing. Taking over will pause it and request one last save.", "帳號正在其他裝置或分頁遊玩。接管時會先暫停原裝置，請它儲存最新進度。", "Há outra sessão ativa. Ao continuar aqui, o outro aparelho pausará para salvar o progresso.", "他の端末でプレイ中です。引き継ぐと、その端末を一時停止して最新の進行状況を保存します。"],
   takeOver: ["Continuar aquí", "Take over here", "在此裝置接管", "Continuar aqui", "この端末に引き継ぐ"],
   handoffWait: ["Esperando el último guardado…", "Waiting for the other device to save…", "正在等原裝置儲存進度…", "Aguardando o outro dispositivo salvar…", "他の端末の保存を待っています…"],
@@ -168,10 +169,10 @@ async function loadConfig() {
       && JSON.parse(atob(publishableKey.split(".")[1].replaceAll("-", "+").replaceAll("_", "/"))).role === "anon";
     if (!key) return null;
     return {
-      url: url.href.replace(/\/$/, ""), publishableKey, emailSender, sharedPassword,
+      url: url.href.replace(/\/$/, ""), publishableKey, emailSender, sharedPassword, privatePreview: settings.privatePreview === true,
       // The offline launcher can serve a copy configured for a different site.
       // Its origin cannot authenticate against that site's game gateway.
-      preferLogin: !allowedOrigins || allowedOrigins.includes(location.origin),
+      preferLogin: settings.privatePreview !== true && (!allowedOrigins || allowedOrigins.includes(location.origin)),
       emailRedirectTo, emailSubject, friendsEnabled: friendsEnabled === true,
       guildsEnabled: settings.guildsEnabled === true && settings.townFriendsEnabled === true &&
         friendsEnabled === true && settings.saveProtection === true,
@@ -216,7 +217,13 @@ export async function installCloudSave({translate, canManage, canRestore, readLo
   const splashTabs = document.getElementById("sp-account-tabs");
   const tabs = [...splashTabs.querySelectorAll('[role="tab"]')];
   const [guestTab, loginTab, registerTab] = tabs;
-  const splashPanels = Object.fromEntries(tabs.map(tab => [tab.dataset.cloudTab,
+  if (config.privatePreview) {
+    registerTab.hidden = true;
+    registerTab.style.display = "none";
+    document.getElementById(registerTab.getAttribute("aria-controls")).hidden = true;
+    tabs.splice(tabs.indexOf(registerTab), 1);
+  }
+  const splashPanels = Object.fromEntries([guestTab, loginTab, registerTab].map(tab => [tab.dataset.cloudTab,
     document.getElementById(tab.getAttribute("aria-controls"))]));
   const playButton = document.getElementById("sp-play");
   const townButton = document.getElementById("sp-town");
@@ -479,6 +486,7 @@ export async function installCloudSave({translate, canManage, canRestore, readLo
   }
 
   function selectSplashTab(value, connectNow = true) {
+    if (config.privatePreview && value === "register") return;
     if (value === splashTab) return;
     pendingEntry = undefined;
     gameReady.disconnect();
@@ -546,6 +554,7 @@ export async function installCloudSave({translate, canManage, canRestore, readLo
   }
 
   function showAccountView(view) {
+    if (config.privatePreview && ["register", "resetPassword", "verifyPassword", "setPassword"].includes(view)) return;
     clearRecovery();
     const switchingRegistration = (accountView === "register") !== (view === "register");
     accountView = view;
@@ -614,7 +623,8 @@ export async function installCloudSave({translate, canManage, canRestore, readLo
     forgot.disabled = busy;
     forgot.textContent = label("forgotPassword");
     forgot.onclick = () => showAccountView("resetPassword");
-    options.append(remember, forgot);
+    options.append(remember);
+    if (!config.privatePreview) options.append(forgot);
     form.append(options);
   }
 
@@ -692,12 +702,13 @@ export async function installCloudSave({translate, canManage, canRestore, readLo
 
   function renderLogin() {
     if (accountView === "password") {
+      if (config.privatePreview) paragraph("privatePreview");
       const form = formFor("cloud-save-login", data => run(() =>
         loginWithPassword(data.get("email").trim(), data.get("password"), data.has("rememberAccount")), "passwordLoginError"));
       emailField(form);
       field(form, "password", {type: "password", autocomplete: "current-password"});
       loginOptions(form);
-      if (dialog.open) action("register", () => showAccountView("register"));
+      if (dialog.open && !config.privatePreview) action("register", () => showAccountView("register"));
       action("signIn", null, {primary: true, form});
       return;
     }
@@ -810,7 +821,7 @@ export async function installCloudSave({translate, canManage, canRestore, readLo
     if (playerId) paragraph("playerIdentity", {handle: playerId});
     const accountActions = document.createElement("div");
     accountActions.className = "cloud-account-actions";
-    action("passwordSettings", () => showAccountView(hasPasswordProof() ? "setPassword" : "verifyPassword"), {parent: accountActions});
+    if (!config.privatePreview) action("passwordSettings", () => showAccountView(hasPasswordProof() ? "setPassword" : "verifyPassword"), {parent: accountActions});
     if (playerId === null) action("choosePlayerId", () => showAccountView("playerId"), {parent: accountActions});
     if (playerId === undefined) action("reloadPlayerId", () => run(loadPlayerId, "playerIdError"), {parent: accountActions});
     if (friends) action("friends", () => { dialog.close(); friends.open(); }, {parent: accountActions});
