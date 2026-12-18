@@ -631,6 +631,21 @@ function roRoomForDamageTotalR7(g) {
   return g.numbers.length<cap-Math.max(4,Math.ceil(cap*.12))&&
     g.numbers.reduce((n,v)=>n+(v.roDamageTotalR7&&!v.dead?1:0),0)<limit;
 }
+// R8: use the native yellow number texture, but provide a larger, stable
+// per-monster animation. Ordinary damage numbers keep the stock animator.
+function roUpdateDamageTotalR8(ms){
+  this.life+=Math.max(0,ms);
+  const t=this.roTotalTargetR8,hold=650,fade=420;
+  if(this.life<=hold&&t&&!t.dead){
+    this.x=t.x;this.y=t.y;
+  }
+  const progress=Math.min(1,Math.max(0,(this.life-hold)/fade));
+  const ease=progress*(2-progress);
+  this.lift=this.lift0+24*ease;
+  this.offX=0;this.size=1;this.bump=Math.max(1,this.bump-ms*.00065);
+  this.view.alpha=1-progress;
+  if(progress>=1){this.dead=true;this.roTotalTargetR8=null}
+}
 function roTrackDamageTotalR7(g,e,amount,baseLift) {
   if(!roCumulativeDamageActiveR7(g)||!e)return;
   const hits=g.roDamageTotalsR7??(g.roDamageTotalsR7=new WeakMap);
@@ -651,22 +666,24 @@ function roTrackDamageTotalR7(g,e,amount,baseLift) {
     return; // a single hit never creates an extra number
   }
   hit.lastAt=now;hit.count++;hit.total+=damage;
-  const lift=baseLift+78;
-  const scale=Math.max(1.5,2.15-Math.max(0,String(hit.total).length-6)*.09);
+  const lift=baseLift+44;
+  // Normal animated text peaks at 1.6*2.125 (=3.4); critical at 3.825.
+  // Total starts larger than both, and long values remain readable.
+  const scale=Math.max(3.85,4.25-Math.max(0,String(hit.total).length-6)*.12);
   let num=hit.num;
   if(!num||num.dead){
     if(!roRoomForDamageTotalR7(g))return;
     num=g.addNumber(hit.total,e.x,e.y,lift,RO_TOTAL_DAMAGE_COLOR_R7,scale,false);
     if(!num)return;
-    hit.num=num;num.roDamageTotalR7=true;
+    hit.num=num;num.roDamageTotalR7=true;num.update=roUpdateDamageTotalR8;
   }else{
     num.setValue(hit.total,RO_TOTAL_DAMAGE_COLOR_R7,false);
   }
   // A distinct steady golden number above ordinary damage. Reuse the same
   // native number sprite object throughout a burst instead of stacking them.
-  num.x=e.x;num.y=e.y;num.lift=num.lift0=lift;num.scale=scale;
-  num.straight=true;num.vx=0;num.offX=0;num.size=1;num.bump=1.12;
-  num.life=0;num.duration=950;num.view.alpha=1;
+  num.roTotalTargetR8=e;num.x=e.x;num.y=e.y;num.lift=num.lift0=lift;num.scale=scale;
+  num.straight=true;num.vx=0;num.offX=0;num.size=1;num.bump=1.08;
+  num.life=0;num.duration=1070;num.view.alpha=1;
 }
 function roShowDirectDamageR7(g,e,damage,lift,guard,crit,element,opts,combo) {
   // Expand the stock combo-only display into true individual hits. Ordinary
