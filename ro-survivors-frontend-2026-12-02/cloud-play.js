@@ -9,10 +9,50 @@ export function createCloudPlay({getClient, storageKey, label, setPlayBlocked, r
   const leave = dialog.querySelector("#cloud-device-exit");
   const takeover = dialog.querySelector("#cloud-device-takeover");
   const key = storageKey + ":device";
-  let device = sessionStorage.getItem(key);
-  if (!device) {
-    device = crypto.randomUUID();
-    sessionStorage.setItem(key, device);
+  // A fresh document owns a distinct device ID, even when a tab was duplicated.
+  const device = crypto.randomUUID();
+  const leaseMarker = key + ":closed-tab-recovery:";
+  const lockName = id => key + ":page:" + id;
+  let closed = false, ownsPageLock = false, unlockPage;
+  const pageLockReady = navigator.locks ? new Promise(resolve => {
+    void navigator.locks.request(lockName(device), lock => {
+      ownsPageLock = Boolean(lock) && !closed;
+      resolve(ownsPageLock);
+      if (ownsPageLock) return new Promise(done => { unlockPage = done; });
+    }).catch(() => resolve(false));
+  }) : Promise.resolve(false);
+
+  function readMarker(owner) {
+    try { return JSON.parse(localStorage.getItem(leaseMarker + owner) || "null"); }
+    catch { return null; }
+  }
+  function rememberLease(owner, token) {
+    if (!ownsPageLock || closed) return;
+    try { localStorage.setItem(leaseMarker + owner, JSON.stringify({device, token})); }
+    catch {} // Browser storage may be disabled; ordinary expiry remains available.
+  }
+  function forgetLease(owner, old) {
+    try {
+      const current = readMarker(owner);
+      if (current?.device === old.device && current?.token === old.token) localStorage.removeItem(leaseMarker + owner);
+    } catch {}
+  }
+  async function recoverClosedTab(identity) {
+    if (!await pageLockReady || closed || player !== identity || lease) return;
+    const old = readMarker(identity.owner);
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuid.test(old?.device) || !uuid.test(old?.token) || old.device === device) return;
+    // Only the browser's lock manager can establish that the previous document
+    // is gone. A hidden or background tab keeps its lock and cannot be displaced.
+    await navigator.locks.request(lockName(old.device), {ifAvailable: true}, async lock => {
+      if (!lock || closed || player !== identity) return;
+      const current = readMarker(identity.owner);
+      if (current?.device !== old.device || current?.token !== old.token) return;
+      const {error} = await getClient().rpc("ro_cloud_release", {p_lease: old.token});
+      // The original RPC checks the authenticated owner, session and exact token.
+      // It cannot touch a different session or a newer lease.
+      if (!error) forgetLease(identity.owner, old);
+    }).catch(() => {});
   }
   let player, lease, expires = 0, nextCheck = 0, timer, pending;
   let reason;
@@ -49,13 +89,13 @@ export function createCloudPlay({getClient, storageKey, label, setPlayBlocked, r
   }
 
   function valid() {
-    return Boolean(lease) && Date.now() < expires;
+    return !closed && Boolean(lease) && Date.now() < expires;
   }
 
   function lose(key) {
     clearTimeout(timer);
     lease = undefined;
-    nextCheck = Date.now() + 15000;
+    nextCheck = Date.now() + (key === "deviceLocked" ? 4000 : 15000);
     onLeaseChange?.();
     block(key);
   }
@@ -202,11 +242,14 @@ export function createCloudPlay({getClient, storageKey, label, setPlayBlocked, r
   }
 
   async function request(identity) {
+    if (closed || !identity) return;
+    if (!lease) await recoverClosedTab(identity);
+    if (closed || player !== identity) return;
     const started = Date.now();
     const previous = lease;
     try {
       const {data, error} = await getClient().rpc("ro_cloud_claim", {p_device: device, p_previous: previous ?? null});
-      if (player !== identity || previous !== lease) return;
+      if (closed || player !== identity || previous !== lease) return;
       if (error) throw error;
       if (data.locked) {
         if (flush && lease) return displaced();
@@ -214,6 +257,7 @@ export function createCloudPlay({getClient, storageKey, label, setPlayBlocked, r
       }
       if (!data.lease_id || Date.now() >= started + playMs) throw new Error("Missing or expired play lease");
       lease = data.lease_id;
+      rememberLease(identity.owner, lease);
       nextCheck = started + renewMs;
       expires = started + playMs;
       if (lease !== previous) onLeaseChange?.();
@@ -264,9 +308,11 @@ export function createCloudPlay({getClient, storageKey, label, setPlayBlocked, r
   }
 
   async function release() {
-    if (lease && navigator.onLine) {
+    if (lease && player && navigator.onLine) {
+      const owner = player.owner, token = lease;
       try {
-        await getClient().rpc("ro_cloud_release", {p_lease: lease});
+        const {error} = await getClient().rpc("ro_cloud_release", {p_lease: token});
+        if (!error) forgetLease(owner, {device, token});
       } catch {
         // The short expiry also handles tab closure and lost connections.
       }
@@ -290,6 +336,17 @@ export function createCloudPlay({getClient, storageKey, label, setPlayBlocked, r
   };
   takeover.onclick = () => takeOver(reason === "handoffFallback" ? "force" : "request");
   leave.onclick = exit;
+  window.addEventListener("pagehide", () => {
+    closed = true;
+    clearTimeout(timer);
+    clearTransfer();
+    if (player) setPlayBlocked(true);
+    ownsPageLock = false;
+    unlockPage?.();
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && closed) location.reload();
+  });
   window.addEventListener("ro-lang", render);
   document.addEventListener("visibilitychange", () => {
     if (player && !valid() && !dialog.open) block("deviceOffline");

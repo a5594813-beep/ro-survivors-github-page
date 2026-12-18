@@ -1,7 +1,7 @@
 import {progressDigest, reconcileProgress, sameProgress} from "./cloud-save-sync.js";
 import {installGuilds} from "./standalone-guilds.js";
 import {installGameFriends} from "./standalone-friends.js";
-import {createCloudPlay} from "./cloud-play.js";
+import {createCloudPlay} from "./cloud-play.js?rev=R12";
 
 const minPasswordLength = 8;
 const copy = {
